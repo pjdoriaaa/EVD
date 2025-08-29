@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Typing Game (500ms check + Timer)</title>
+  <style>
+:root {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial;
+}
+
+/* Layout */
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  margin: 0;
+  background: #0f172a;
+  color: #e6eef8;
+}
+
+/* Card container */
+.card {
+  background: #0b1220;
+  padding: 28px;
+  border-radius: 12px;
+  box-shadow: 0 8px 30px rgba(2, 6, 23, .6);
+  width: 760px;
+  max-width: 94%;
+}
+
+/* Headings */
+h1 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+
+/* Target word display */
+.target {
+  font-size: 28px;
+  letter-spacing: 2px;
+  margin: 12px 0;
+  padding: 8px 12px;
+  background: #07102a;
+  border-radius: 8px;
+}
+
+.target .char {
+  display: inline-block;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.target .correct {
+  background: linear-gradient(90deg, #16a34a, #34d399);
+  color: #022;
+}
+
+.target .wrong {
+  background: linear-gradient(90deg, #ef4444, #f97316);
+  color: #fff;
+}
+
+/* Controls (input + button) */
+.controls {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+input[type=text] {
+  flex: 1;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, .06);
+  background: transparent;
+  color: inherit;
+  font-size: 16px;
+}
+
+button {
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: none;
+  background: #2563eb;
+  color: white;
+  cursor: pointer;
+}
+
+/* Meta info (status, score, timer) */
+.meta {
+  margin-top: 14px;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.status {
+  font-weight: 600;
+}
+
+.hint {
+  opacity: .75;
+  font-size: 13px;
+}
+
+.score {
+  margin-left: auto;
+  font-weight: 700;
+}
+
+.timer {
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+/* Footer */
+footer {
+  margin-top: 14px;
+  font-size: 13px;
+  color: #9fb0d8;
+}
+</style>
+
+</head>
+<body>
+  <div class="card">
+    <h1>Typing game — checks input 500ms after typing stops</h1>
+
+    <div class="target" id="target" aria-live="polite"></div>
+
+    <div class="controls">
+      <input id="typed" type="text" placeholder="Type here..." autocomplete="off" autocorrect="off" autocapitalize="off" />
+      <button id="nextBtn">Next word</button>
+      <button id="resetBtn">Reset</button>
+    </div>
+
+    <div class="meta">
+      <div class="status" id="status">Status: —</div>
+      <div class="hint">(Matches are checked 500ms after you stop typing)</div>
+      <div class="timer" id="timer">Time: 10</div>
+      <div class="score" id="score">Score: 0</div>
+    </div>
+
+    <footer>Tip: use the <strong>Next word</strong> button or press <kbd>Enter</kbd> to submit early.</footer>
+  </div>
+
+  <script>
+    const words = [
+      "javascript", "variable", "function", "const", "let", "array", "object", 
+      "string", "number", "boolean", "null", "undefined", "symbol", "bigint",
+      "if", "else", "switch", "case", "default", "for", "while", "do", "break", 
+      "continue", "return", "try", "catch", "finally", "throw", "class", "extends", 
+      "super", "constructor", "import", "export", "module", "promise", "async", 
+      "await", "callback", "event", "listener", "json", "parse", "stringify", 
+      "math", "date", "settimeout", "setinterval", "clearinterval", "console", 
+      "document", "window", "queryselector", "addeventlistener", "prototype", 
+      "this", "bind", "call", "apply", "map", "filter", "reduce", "foreach", 
+      "find", "push", "pop", "shift", "unshift", "splice", "slice", "includes", 
+      "indexof", "length", "typeof", "instanceof"
+    ];
+
+    let unusedWords = [...words];
+    let current = '';
+    let score = 0;
+    let timeLeft = 10;
+    let timerInterval = null;
+
+    const targetEl = document.getElementById('target');
+    const inputEl = document.getElementById('typed');
+    const statusEl = document.getElementById('status');
+    const nextBtn = document.getElementById('nextBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const scoreEl = document.getElementById('score');
+    const timerEl = document.getElementById('timer');
+
+    function debounce(fn, wait){
+let t = null;
+      return function(...args){
+        if(t) clearTimeout(t);
+        t = setTimeout(()=>{ fn.apply(this,args); t = null; }, wait);
+      }
+    }
+
+    function renderTarget(word, typed = ''){
+      targetEl.innerHTML = '';
+      for(let i=0;i<word.length;i++){
+        const ch = document.createElement('span');
+        ch.className = 'char';
+        const expected = word[i];
+        const actual = typed[i] || '';
+        ch.textContent = expected;
+        if(actual){
+          if(actual === expected) ch.classList.add('correct');
+          else ch.classList.add('wrong');
+        }
+        targetEl.appendChild(ch);
+      }
+    }
+
+    function checkTyped(){
+      const typed = inputEl.value;
+      if(!current) return;
+      renderTarget(current, typed);
+
+      if(typed.trim() === current){
+        statusEl.textContent = 'Status: Correct!';
+        score++;
+        scoreEl.textContent = 'Score: ' + score;
+        stopTimer();
+        setTimeout(() => nextWord(), 300);
+      } else {
+        statusEl.textContent = 'Status: Incorrect';
+      }
+    }
+
+    const debouncedCheck = debounce(checkTyped, 500);
+
+    function startTimer(){
+      timeLeft = 10;
+      timerEl.textContent = 'Time: ' + timeLeft;
+      if(timerInterval) clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        timeLeft--;
+        timerEl.textContent = 'Time: ' + timeLeft;
+        if(timeLeft <= 0){
+          stopTimer();
+          statusEl.textContent = 'Status: Time Up!';
+          setTimeout(() => nextWord(), 300); 
+        }
+      }, 1000);
+    }
+
+    function stopTimer(){
+      clearInterval(timerInterval); 
+    }
+
+    function nextWord(){
+      stopTimer();
+      if(unusedWords.length === 0){
+        unusedWords = [...words]; // reset word pool when all used
+    }
+      const index = Math.floor(Math.random() * unusedWords.length);
+      current = unusedWords.splice(index, 1)[0];
+      inputEl.value = '';
+      statusEl.textContent = 'Status: —';
+    renderTarget(current, '');
+      inputEl.focus();
+      startTimer();
+    }
+
+    function resetGame(){
+      score = 0; 
+      scoreEl.textContent = 'Score: 0';
+      unusedWords = [...words];
+      nextWord();
+    }
+		                                                   
+    inputEl.addEventListener('input', ()=>{
+      debouncedCheck();
+      renderTarget(current, inputEl.value);
+    });
+
+    inputEl.addEventListener('keydown', (e)=>{
+      if(e.key === 'Enter'){
+        e.preventDefault();
+        checkTyped();
+      }
+    });
+
+    nextBtn.addEventListener('click', nextWord);
+    resetBtn.addEventListener('click', resetGame);
+
+    resetGame();
+  </script>
+</body>
+</html>
+
+
